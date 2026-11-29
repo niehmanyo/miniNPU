@@ -1,32 +1,39 @@
-# MiniNPU · AI 芯片模拟器入门项目
+# MiniNPU 2.0 — Neural Lab
 
-一个使用 C++17 实现的自定义标量指令功能模拟器，附教学用固定延迟统计与浏览器可视化。它是未来增加向量、矩阵、性能建模和编译器的基础，不是实际 BPU 的仿真器。
+教学型 AI 加速器功能模拟器：C++17 核心、Python 本地 HTTP 服务、青蓝色 Web 控制台。支持 V1 标量指令和 V2 向量、矩阵算子。不是商用 BPU 或真实周期精确模拟器。
 
-## 快速运行
-需要 C++17 编译器、CMake 3.16+、Python 3.8+（网页与测试，无第三方 Python 依赖）。Linux/macOS：
+## Quick start (macOS / Linux)
 
 ```bash
 cmake -S . -B build
 cmake --build build
 ctest --test-dir build --output-on-failure
-./build/mininpu examples/basic.asm
 python3 server.py
 ```
+浏览器手动输入 `http://127.0.0.1:8000/`。选择实验、载入示例、生成 C++ 执行轨迹，然后单步或自动回放。修改硬件参数需要重新生成轨迹。支持查询参数 URL。
 
-访问 http://127.0.0.1:8000，点击“编译解析并生成轨迹”，再点击“下一步”或“自动回放”。网页调用 Python HTTP 服务，后者通过标准输入启动真实 C++ 二进制，获得 JSON 轨迹。回放不是在线单步调试；错误会返回整次运行失败，不保留部分轨迹。服务只监听本机，不建议直接暴露到互联网。Windows 多配置生成器需指定 `--binary build/Debug/mininpu.exe`。
+CLI: `./build/mininpu --lanes 4 --macs 16 --clock 1000 examples/matrix.asm`。
 
-## 示例
-默认示例计算 `(10+20)*20`，将 600 写入 Memory[100]，再读入 R4。共 7 条指令，固定延迟模型合计 16 cycles；假设 1GHz，估算 16ns。它不是宿主 CPU 的真实运行时间。
+## ISA
 
-## 结构
-- `include/simulator.h`：寄存器、内存、指令、ALU、模拟器接口
-- `src/simulator.cpp`：解码、执行、轨迹 JSON
-- `src/main.cpp`：CLI
-- `server.py`：本地 HTTP 适配层
-- `web/index.html`：可视化界面
-- `tests/test_sim.py`：端到端回归测试
-- `docs/guide.md`：基础知识与架构设计
-- `examples/basic.asm`：样例程序
+- `MOVI Rd, imm`, `LOAD Rd, addr`, `STORE Rs, addr`, `ADD/SUB/MUL Rd, Rs1, Rs2`, `HALT`。
+- `VADD/VMUL dst, A, B, N`：逐元素操作。
+- `VDOT Rd, A, B, N`：点积写寄存器。
+- `RELU dst, A, N`：逐元素 max(0,x)。
+- `MATMUL dst, A, B, M, K, N`：行优先 M×K 和 K×N 矩阵乘法。
 
-## 下一步
-向量/矩阵指令 → 独立片上 SRAM 与外部 DRAM → DMA 与带宽模型 → 事件驱动时序模型 → 简易 IR/编译器。当前不包含这些后续功能。上传 GitHub 时仅提交源码，不提交 build 目录。
+地址为 INT32 字索引，1024 个字；16 个标量寄存器。每次运行从零初始化。程序必须以 HALT 结束。输出临时缓存保证重叠输入输出正确；范围及溢出异常在写回前检查。运行失败不返回部分轨迹。
+
+## 性能模型
+
+标量延迟沿用 V1（MOVI/ADD/SUB/HALT=1，MUL=2，LOAD/STORE=5）。向量理想计算周期 ceil(N/lanes)，矩阵 ceil(M*K*N/macs)。VDOT 不模拟归约延迟，矩阵不模拟数据依赖、阵列填充或数据搬运；逻辑数据字数不是物理内存流量。一次 MAC 按两次操作计。时钟频率由 UI 用于周期到 ns 的换算；CLI 的 clock 参数不改变 Cycle。
+
+## Architecture
+
+Browser → Python HTTP adapter → C++ main → Decoder → Simulator → ALU / VectorUnit / MatrixUnit → Snapshot → JSON → replay. `PerformanceModel` 独立估算张量计算周期。`memoryWrites` 是每条指令的增量；旧 `writeAddress` 字段保留用于兼容标量 STORE。
+
+详见 [V2 学习指南](docs/v2.md)。V1 基础指南保留于 docs/guide.md（其中旧接口仅供历史参考）。
+
+## GitHub
+
+将目录源码提交至自己的仓库即可。不要提交 build/。现有 GitHub Actions 会构建并运行 CTest。
