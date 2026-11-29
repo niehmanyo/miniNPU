@@ -1,0 +1,8 @@
+# Calculate (10 + 20) * 20
+MOVI R0, 10
+MOVI R1, 20
+ADD R2, R0, R1
+MUL R3, R2, R1
+STORE R3, 100
+LOAD R4, 100
+HALT
